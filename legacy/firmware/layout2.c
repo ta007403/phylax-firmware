@@ -345,6 +345,24 @@ void layoutHomescreen(void) {
     config_getLabel(label, sizeof(label));
   }
 
+  bool no_backup = false;
+  bool unfinished_backup = false;
+  bool needs_backup = false;
+  config_getNoBackup(&no_backup);
+  config_getUnfinishedBackup(&unfinished_backup);
+  config_getNeedsBackup(&needs_backup);
+  // PHYLAX Blocks: a backup warning goes on the bottom line in place of the
+  // device name, so it does not cover the PHYLAX logo; with nothing to warn
+  // about, the name stays.
+  const char *warning = NULL;
+  if (no_backup) {
+    warning = "SEEDLESS";
+  } else if (unfinished_backup) {
+    warning = "BACKUP FAILED!";
+  } else if (needs_backup) {
+    warning = "NEEDS BACKUP!";
+  }
+
   uint8_t homescreen[HOMESCREEN_SIZE] = {0};
   if (config_getHomescreen(homescreen, sizeof(homescreen))) {
     BITMAP b = {0};
@@ -352,32 +370,18 @@ void layoutHomescreen(void) {
     b.height = 64;
     b.data = homescreen;
     oledDrawBitmap(0, 0, &b);
-  } else {
-    if (label[0] != '\0') {
-      // PHYLAX Blocks: the PHYLAX mark instead of the Trezor logo
-      oledDrawBitmap((OLED_WIDTH - 48) / 2, 2, &bmp_phylax_logo48);
-      oledDrawStringCenter(OLED_WIDTH / 2, OLED_HEIGHT - 8, label,
+    if (warning != NULL) {
+      oledBox(0, OLED_HEIGHT - 9, OLED_WIDTH - 1, OLED_HEIGHT - 1, false);
+      oledDrawStringCenter(OLED_WIDTH / 2, OLED_HEIGHT - 8, warning,
                            FONT_STANDARD);
-    } else {
-      oledDrawBitmap((OLED_WIDTH - 64) / 2, 0, &bmp_phylax_logo64);
     }
-  }
-
-  bool no_backup = false;
-  bool unfinished_backup = false;
-  bool needs_backup = false;
-  config_getNoBackup(&no_backup);
-  config_getUnfinishedBackup(&unfinished_backup);
-  config_getNeedsBackup(&needs_backup);
-  if (no_backup) {
-    oledBox(0, 0, 127, 8, false);
-    oledDrawStringCenter(OLED_WIDTH / 2, 0, "SEEDLESS", FONT_STANDARD);
-  } else if (unfinished_backup) {
-    oledBox(0, 0, 127, 8, false);
-    oledDrawStringCenter(OLED_WIDTH / 2, 0, "BACKUP FAILED!", FONT_STANDARD);
-  } else if (needs_backup) {
-    oledBox(0, 0, 127, 8, false);
-    oledDrawStringCenter(OLED_WIDTH / 2, 0, "NEEDS BACKUP!", FONT_STANDARD);
+  } else if (warning != NULL || label[0] != '\0') {
+    // PHYLAX Blocks: the PHYLAX mark instead of the Trezor logo
+    oledDrawBitmap((OLED_WIDTH - 48) / 2, 2, &bmp_phylax_logo48);
+    oledDrawStringCenter(OLED_WIDTH / 2, OLED_HEIGHT - 8,
+                         warning != NULL ? warning : label, FONT_STANDARD);
+  } else {
+    oledDrawBitmap((OLED_WIDTH - 64) / 2, 0, &bmp_phylax_logo64);
   }
   oledRefresh();
 }
