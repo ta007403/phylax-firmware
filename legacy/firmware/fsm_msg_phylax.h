@@ -43,8 +43,8 @@ void fsm_msgPhylaxGetBlocks(const PhylaxGetBlocks *msg) {
   // The main block itself first.
   PhylaxHello me;
   phylax_my_hello(&me);
-  phylax_fill_block_info(&resp->blocks[resp->blocks_count++],
-                         PHYLAX_ADDR_MAIN, &me);
+  phylax_fill_block_info(&resp->blocks[resp->blocks_count++], PHYLAX_ADDR_MAIN,
+                         &me);
 
   const PhylaxStackEntry *e;
   for (size_t i = 0;
@@ -247,6 +247,26 @@ void fsm_msgPhylaxUnlockBlock(const PhylaxUnlockBlock *msg) {
   }
   fsm_sendSuccess(_("Enter the PIN on the key block"));
   layoutHome();  // the main block shows "Unlocking key block ..."
+}
+
+void fsm_msgPhylaxWipeKeyBlock(const PhylaxWipeKeyBlock *msg) {
+  if (phylax_role() != PHYLAX_ROLE_MAIN) {
+    fsm_sendFailure(FailureType_Failure_UnexpectedMessage,
+                    _("Not a PHYLAX main block"));
+    return;
+  }
+  const char *why =
+      msg->address > 0xFF || msg->unique_id.size != PHYLAX_UID_SIZE
+          ? _("No key block at that address")
+          : phylax_setup_request_wipe((uint8_t)msg->address,
+                                      msg->unique_id.bytes);
+  if (why != NULL) {
+    fsm_sendFailure(FailureType_Failure_ProcessError, why);
+    layoutHome();
+    return;
+  }
+  fsm_sendSuccess(_("Confirm on the key block"));
+  layoutHome();  // the main block shows "Wipe key block ..."
 }
 
 void fsm_msgPhylaxForgetIgnored(const PhylaxForgetIgnored *msg) {

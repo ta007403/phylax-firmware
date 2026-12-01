@@ -46,6 +46,7 @@ typedef enum {
 typedef enum {
   JOB_SETUP,   // a key block without a seed: create one on it
   JOB_UNLOCK,  // a locked key block of a saved wallet: its PIN on its buttons
+  JOB_WIPE,    // the PC asked to wipe a key block: confirmed on its buttons
 } SetupJob;
 
 static SetupState state = S_IDLE;
@@ -226,7 +227,11 @@ static void show_unlock_prompt(void) {
 static PhylaxPressGuard cancel_guard;
 
 static void show_running(void) {
-  if (job == JOB_UNLOCK) {
+  if (job == JOB_WIPE) {
+    layoutDialog(&bmp_icon_info, _("Cancel"), NULL, NULL, _("Wipe key block"),
+                 fp_text, NULL, _("Confirm or cancel on"),
+                 _("its own buttons."), NULL);
+  } else if (job == JOB_UNLOCK) {
     layoutDialog(&bmp_icon_info, _("Cancel"), NULL, NULL,
                  _("Unlocking key block"), fp_text, NULL, _("Enter its PIN on"),
                  _("its own buttons."), NULL);
@@ -461,6 +466,86 @@ static void start_unlock(void) {
   show_running();
 }
 
+// ------------------------------------------------------------ wipe
+
+static void on_wipe_message(uint16_t msg_id, const uint8_t *data,
+                            uint32_t len) {
+  if (state != S_RUNNING || job != JOB_WIPE) return;
+  switch (msg_id) {
+    case MessageType_MessageType_ButtonRequest:
+      // "Do you really want to wipe the device?": the user answers on the key
+      // block's own buttons.
+      phylax_bus_send_trezor_msg(target_addr, MessageType_MessageType_ButtonAck,
+                                 NULL, 0);
+      break;
+    case MessageType_MessageType_Success:
+      end_conversation(false);
+      show_result(_("Key block wiped."), NULL);
+      break;
+    case MessageType_MessageType_Failure: {
+      static Failure fail;
+      memzero(&fail, sizeof(fail));
+      pb_istream_t stream = pb_istream_from_buffer(data, len);
+      bool decoded = pb_decode(&stream, Failure_fields, &fail);
+      end_conversation(false);
+      if (decoded && fail.has_code &&
+          fail.code == FailureType_Failure_ActionCancelled) {
+        show_result(_("Wipe cancelled."), NULL);
+      } else {
+        show_result(_("Wipe failed:"),
+                    decoded && fail.has_message ? fail.message : NULL);
+      }
+      break;
+    }
+    case MessageType_MessageType_PinMatrixRequest:
+    case MessageType_MessageType_PassphraseRequest:
+      // A wipe never asks for these; nobody could answer them here anyway.
+      end_conversation(true);
+      show_result(_("Wipe failed."), NULL);
+      break;
+    default:
+      break;
+  }
+}
+
+// A key block without a seed at this bus address (the wiped block, under
+// its new unique id).
+static bool wiped_at(uint8_t addr) {
+  const PhylaxStackEntry *e;
+  for (size_t i = 0; (e = phylax_stack_get(i)) != NULL; i++) {
+    if (e->addr == addr && addr != PHYLAX_ADDR_NONE &&
+        e->hello.kind == PHYLAX_KIND_KEY &&
+        !(e->hello.flags & PHYLAX_HELLO_INITIALIZED)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void start_wipe(void) {
+  const PhylaxStackEntry *e = find_uid(target_uid);
+  if (e == NULL || e->hello.kind != PHYLAX_KIND_KEY ||
+      e->addr == PHYLAX_ADDR_NONE) {
+    state = S_IDLE;
+    release_screen();
+    return;
+  }
+  target_addr = e->addr;
+
+  // The request off the key block's screen first: its wipe question comes
+  // next (phylax_attention.h).
+  phylax_attention_target(PHYLAX_ADDR_NONE, PHYLAX_ATTENTION_OFF);
+  uint8_t on = 1;
+  phylax_bus_send(target_addr, PHYLAX_MSG_LOCAL_UI, &on, 1);
+  phylax_bus_set_trezor_peer(target_addr, on_wipe_message);
+  // WipeDevice has no fields: an empty message.
+  phylax_bus_send_trezor_msg(target_addr, MessageType_MessageType_WipeDevice,
+                             NULL, 0);
+  state = S_RUNNING;
+  phylax_press_guard_reset(&cancel_guard);
+  show_running();
+}
+
 static void start_setup(void) {
   const PhylaxStackEntry *e = find_uid(target_uid);
   if (e == NULL || e->addr == PHYLAX_ADDR_NONE) {
@@ -563,6 +648,14 @@ void phylax_setup_ui_poll(void) {
     }
     return;
   }
+  if (state == S_RUNNING && job == JOB_WIPE) {
+    if (layoutLast == show_state &&
+        phylax_press_guard_poll(&cancel_guard) < 0) {
+      end_conversation(true);  // the key block's wipe question goes too
+      show_result(_("Wipe cancelled."), NULL);
+    }
+    return;
+  }
   if (state != S_PROMPT) return;
 #if EMULATOR
   if (phylax_emu_autoconfirm()) {  // tests: nobody presses the buttons
@@ -599,6 +692,31 @@ const char *phylax_setup_request_unlock(uint8_t addr) {
   // PIN on the key block (Cancel on the main block still stops it).
   start_unlock();
   return state == S_RUNNING ? NULL : _("Could not start the unlock");
+}
+
+const char *phylax_setup_request_wipe(uint8_t addr, const uint8_t *uid) {
+  // As for an unlock: a prompt gives way, a setup or unlock in progress does
+  // not.
+  if (state != S_IDLE && state != S_RESULT && state != S_PROMPT) {
+    return _("The main block is busy with a key block");
+  }
+  const PhylaxStackEntry *e;
+  for (size_t i = 0; (e = phylax_stack_get(i)) != NULL; i++) {
+    if (e->addr == addr) break;
+  }
+  if (e == NULL || addr == PHYLAX_ADDR_NONE || addr == PHYLAX_ADDR_MAIN ||
+      e->hello.kind != PHYLAX_KIND_KEY) {
+    return _("No key block at that address");
+  }
+  // The block the user picked on the PC, not one put in its place since.
+  if (memcmp(e->hello.uid, uid, PHYLAX_UID_SIZE) != 0) {
+    return _("That key block was replaced");
+  }
+  job = JOB_WIPE;
+  name_unlock_target(e);
+  memcpy(target_uid, e->hello.uid, PHYLAX_UID_SIZE);
+  start_wipe();
+  return state == S_RUNNING ? NULL : _("Could not start the wipe");
 }
 
 bool phylax_setup_draw_home(void) {
@@ -670,12 +788,19 @@ static bool setup_poll_step(void) {
     case S_RUNNING:
       if (layoutLast == layoutHomescreen) show_state();
       if (find_uid(target_uid) == NULL) {
+        if (job == JOB_WIPE && wiped_at(target_addr)) {
+          // Wiped: its new unique id showed up before its Success did.
+          end_conversation(false);
+          show_result(_("Key block wiped."), NULL);
+          return true;
+        }
         // Removed half-way: it starts again from scratch when re-attached.
         phylax_bus_set_trezor_peer(PHYLAX_ADDR_NONE, NULL);
         target_addr = PHYLAX_ADDR_NONE;
-        show_result(_("Key block removed."), job == JOB_UNLOCK
-                                                 ? _("Unlock stopped.")
-                                                 : _("Setup stopped."));
+        show_result(_("Key block removed."),
+                    job == JOB_UNLOCK ? _("Unlock stopped.")
+                    : job == JOB_WIPE ? _("Wipe stopped.")
+                                      : _("Setup stopped."));
       }
       return true;
     case S_RESULT:

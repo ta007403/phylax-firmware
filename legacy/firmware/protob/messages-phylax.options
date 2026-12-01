@@ -9,3 +9,4 @@ PhylaxSetWalletName.name                max_size:17
 PhylaxWallets.ignored                   max_count:8
 PhylaxIgnoredSet.fingerprints           max_count:4
 PhylaxForgetIgnored.fingerprints        max_count:4
+PhylaxWipeKeyBlock.unique_id             max_size:12

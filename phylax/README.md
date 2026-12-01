@@ -144,6 +144,16 @@ blocks are all attached. PHYLAX Suite: "Never" card on the PHYLAX Snap page,
   at that bus address, as after "Unlock" on the main block's own prompt: the
   PIN goes on the key block's own buttons. Answered at once; the stack shows
   the block unlocked when it is done. PHYLAX Suite's "Wake up" button.
+- `PhylaxWipeKeyBlock(address, unique_id)` (7711): wipe the key block at that
+  bus address if it is still the block of that unique id (from
+  `PhylaxBlocks`): the main block passes Trezor's WipeDevice to it and shows
+  "Wipe key block <fingerprint>"; the user confirms or cancels on the **key
+  block's own** screen and buttons (Cancel on the main block stops it too).
+  Nothing is wiped without a press on the key block. Answered at once; the
+  stack shows the block without a seed (and a new unique id) when it is
+  done, and the main block offers "New key block found. Set it up?". For
+  starting a block over, e.g. with test words. PHYLAX Suite: Settings >
+  Device > Key blocks.
 
 Both raise the wallet's generation, so the change reaches every block's copy,
 including blocks attached later with an older copy. A deleted wallet stays

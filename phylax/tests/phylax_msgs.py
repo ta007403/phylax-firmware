@@ -258,3 +258,21 @@ class PhylaxForgetIgnored(protobuf.MessageType):
 
 
 mapping.DEFAULT_MAPPING.register(PhylaxForgetIgnored)
+
+
+# --- wipe a key block from the PC (confirmed on the key block) ---------------
+
+
+class PhylaxWipeKeyBlock(protobuf.MessageType):
+    MESSAGE_WIRE_TYPE = 7711
+    FIELDS = {
+        1: protobuf.Field("address", "uint32", repeated=False, required=True),
+        2: protobuf.Field("unique_id", "bytes", repeated=False, required=True),
+    }
+
+    def __init__(self, *, address: int, unique_id: bytes) -> None:
+        self.address = address
+        self.unique_id = unique_id
+
+
+mapping.DEFAULT_MAPPING.register(PhylaxWipeKeyBlock)

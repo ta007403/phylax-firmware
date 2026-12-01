@@ -191,3 +191,20 @@ message PhylaxUnlockBlock {
 message PhylaxForgetIgnored {
     repeated uint32 fingerprints = 1;           // as in PhylaxIgnoredSet
 }
+
+/**
+ * Request: Wipe a key block, from the PC (to start it over, e.g. with test
+ * words). The main block passes Trezor's WipeDevice to the key block at this
+ * bus address if it is still the block of this unique id; the user confirms
+ * (or cancels) on the key block's own screen and buttons: nothing is wiped
+ * without a press on the key block itself. Answered at once; the stack
+ * (PhylaxGetBlocks) shows the block wiped (no seed, a new unique id) when it
+ * is done.
+ * @start
+ * @next Success
+ * @next Failure
+ */
+message PhylaxWipeKeyBlock {
+    required uint32 address = 1;    // bus address of a key block, from PhylaxBlocks
+    required bytes unique_id = 2;   // its unique_id from PhylaxBlocks (12 bytes)
+}
